@@ -40,7 +40,7 @@ mkdir -p logs "$DIR"
 } | tee -a "$DIR/env_${JOB}.txt"
 
 # ----------------------------------------------------------------------------- server
-SERVER_PID=""; SERVER_APC=""
+SERVER_PID=""; SERVER_APC=""; PORT=""
 stop_server() {
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null && wait "$SERVER_PID" 2>/dev/null
   SERVER_PID=""; SERVER_APC=""; sleep 5
@@ -49,17 +49,31 @@ ensure_server() {  # $1 = on | off
   [ "$SERVER_APC" = "$1" ] && return 0
   stop_server
   local flag; [ "$1" = on ] && flag=--prefix-caching || flag=--no-prefix-caching
-  local cmd; cmd=$(python -m models.serve_vllm --model llama-3.1-8b $flag --dry-run)
+  # GPU nodes are shared: another job's vLLM may already hold a fixed port such as 8000, and the
+  # health check would then succeed against the wrong server. Use a free port per start and check
+  # that the process listening on it is this job's server.
+  PORT=$(python -c "import socket; s=socket.socket(); s.bind(('', 0)); print(s.getsockname()[1])")
+  local cmd; cmd=$(python -m models.serve_vllm --model llama-3.1-8b $flag --port "$PORT" --dry-run)
   local log="logs/final_server_${JOB}_apc$1.log"
-  echo "== $(date +%T) starting server APC=$1"
+  echo "== $(date +%T) starting server APC=$1 port $PORT"
   VLLM_SERVER_DEV_MODE=1 $cmd > "$log" 2>&1 &
   SERVER_PID=$!
-  until curl -sf localhost:8000/health >/dev/null; do
+  until curl -sf "localhost:$PORT/health" >/dev/null && owns_port; do
     kill -0 "$SERVER_PID" 2>/dev/null || { echo "server died:"; tail -40 "$log"; exit 1; }
     sleep 5
   done
   SERVER_APC=$1
   echo "== $(date +%T) server up"
+}
+owns_port() {  # true if the listener on $PORT is $SERVER_PID or one of its descendants
+  local pid
+  for pid in $(ss -Hltnp "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2); do
+    while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
+      [ "$pid" = "$SERVER_PID" ] && return 0
+      pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    done
+  done
+  return 1
 }
 trap stop_server EXIT
 
@@ -82,7 +96,7 @@ cfg() {  # name apc n -- command...
   [ -f "$out" ] && mv "$out" "$out.partial.$JOB"
   ensure_server "$apc"
   echo "== $(date +%T) $name"
-  if "$@" --out "$out"; then DONE=$((DONE + 1)); else echo "!! failed: $name"; FAILED=$((FAILED + 1)); fi
+  if "$@" --base-url "http://localhost:$PORT/v1" --out "$out"; then DONE=$((DONE + 1)); else echo "!! failed: $name"; FAILED=$((FAILED + 1)); fi
   rm -rf "$lock"
 }
 debate() {  # task mode apc n conc seed [extra...]
