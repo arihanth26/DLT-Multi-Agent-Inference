@@ -56,7 +56,7 @@ Changes since the pilot (each is a logged deviation/revision for the report):
   per task; the dossier (median 8.4k characters, roughly 2-3k tokens; the real token count is not
   yet measured) is the shared prefix of every call. Same modes and flags as `pilot/debate.py`.
 
-Tests: `python -m pytest -q` gives **19 passed** (the old docs say 17; that number is stale).
+Tests: `python -m pytest -q` gives **26 passed**.
 
 ## Experiments: one script runs everything
 
@@ -106,7 +106,7 @@ git clone -b pilot-initial-results https://github.com/arihanth26/DLT-Multi-Agent
 export PIP_CACHE_DIR=$DLT/pip-cache HF_HOME=$DLT/hf
 module load anaconda3 && python -m venv $DLT/dlt-venv && source $DLT/dlt-venv/bin/activate
 cd repo && pip install -U pip && pip install -r requirements.txt -r requirements-serving.txt
-python -m pytest -q                            # 19 passed
+python -m pytest -q                            # 26 passed
 hf auth login
 HF_HUB_DISABLE_XET=1 hf download meta-llama/Llama-3.1-8B-Instruct \
   --revision 0e9e39f249a16976918f6564b8830bc894c89659 --exclude "original/*"

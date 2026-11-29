@@ -55,7 +55,7 @@ slurm/
   campaign.sbatch            Runs every final configuration in priority order; resumable
   smoke.sbatch               15-minute end-to-end check on one GPU
   pilot.sbatch               The Nov 6 pilot grid
-tests/                       Unit tests, no GPU or network needed (22 tests)
+tests/                       Unit tests, no GPU or network needed (26 tests)
 results/
   pilot/                     Pilot results (exploratory)
   final_<GPU model>/         Final results, one JSONL file per configuration
@@ -73,7 +73,7 @@ cd DLT-Multi-Agent-Inference
 python -m venv .venv && source .venv/bin/activate
 pip install -U pip
 pip install -r requirements.txt -r requirements-serving.txt   # vLLM 0.31.0 and client deps
-python -m pytest -q                                           # 22 passed, no GPU needed
+python -m pytest -q                                           # 26 passed, no GPU needed
 
 hf auth login
 HF_HUB_DISABLE_XET=1 hf download meta-llama/Llama-3.1-8B-Instruct \
