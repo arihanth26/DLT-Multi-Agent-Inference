@@ -89,8 +89,14 @@ factorial tables, and the supply-chain table.
   write that hash to `$HF_HOME/hub/models--meta-llama--Llama-3.1-8B-Instruct/refs/main`.
   Jobs run with `HF_HUB_OFFLINE=1`, so datasets must be cached on the login node first.
 - GPUs: 6 H100 nodes x 8 (`--gres=gpu:h100:1`, default in the scripts); A100s are 4 nodes x 2,
-  two of them 40 GB. For 80 GB A100s use `--gres=gpu:a100:1 --exclude=atl1-1-03-012-3-0,atl1-1-03-007-33-0,atl1-1-03-007-35-0`.
+  two of them 40 GB. The `--exclude` list for the 40 GB nodes did NOT hold (job 7332645 landed on
+  atl1-1-03-007-33-0 anyway); pin an 80 GB node instead:
+  `sbatch -p coc-gpu --gres=gpu:a100:1 -w atl1-1-01-005-13-0` (or `-w atl1-1-01-005-15-0`).
+  The 80 GB A100s are PCIe, so their folder is `results/final_NVIDIA-A100-80GB-PCIe/`.
   `--constraint=A100-80GB` gets stuck with BadConstraints; don't use it.
+- GPU nodes are shared with other users' vLLM servers. Before commit 85426b5 the campaign used
+  fixed port 8000: job 7388264 health-checked a foreign server and failed all configs with 401
+  (no data written). The campaign now picks a free port per server start and checks it owns it.
 - Malhar's fair-share is 0 (heavy EdgeKV use), so his jobs wait; that is why all three
   accounts queue the same campaign. Smaller requests start sooner:
   `--time=02:00:00 --cpus-per-task=4 --mem=48G`.
@@ -123,8 +129,14 @@ Tanishk's existing layout: repo `~/scratch/dlt-proj`, venv `~/scratch/dlt-venv`,
 
 - [x] Malhar's ICE setup; code changes above pushed; campaign jobs queued (Malhar: one H100 job
       running since Nov 25 ~17:00; more pending).
-- [ ] Tanishk and Arihanth queue the same campaign from their accounts. (Tanishk: done Nov 26,
-      jobs 7364564/7364565, 4 h each, repo `/storage/ice1/9/1/tdeo7/dlt/repo`.)
+- [x] Tanishk and Arihanth queue the same campaign from their accounts. (Tanishk: done Nov 26,
+      jobs 7364564/7364565, 4 h each, repo `/storage/ice1/9/1/tdeo7/dlt/repo`. Arihanth: set up
+      Nov 25, repo `/storage/ice1/9/7/ajayavijayan3/dlt/repo`.)
+- [x] Independent replication (Arihanth, Nov 28-29, H100, jobs 7393529 and 7403034, commit
+      85426b5): reran the same 13 configs as job 7365315 (2 QuALITY C=4 apc=off + 11 supply
+      chain) on top of Malhar's 79 files. All five rule verdicts and the rule table identical;
+      supply-chain and C=4 rows differ only by run-to-run noise. Not used in the report (first
+      complete file per config wins); kept in `$DLT/replication_arihanth_nov29` on Arihanth's scratch.
 - [x] Recover pilot job step 6847083.5 (Tanishk, Nov 26): COMPLETED, 120 records validated;
       `results/pilot/pilot_6847083_c1_seeds_report.md`. BASE/parallel 2.41x, 2.27x, 2.24x
       (seeds 0-2, 20 stories, exploratory). Extension trace (176 MB) still needs Box/OneDrive.
