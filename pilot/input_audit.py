@@ -51,7 +51,7 @@ def load_runs(d: str, conc: int = 1) -> Dict[Tuple[str, int, str], Dict[str, Dic
     for path in sorted(glob.glob(os.path.join(d, f"*_apcon_C{conc}_s*.jsonl"))):
         name = os.path.basename(path)[:-len(".jsonl")]
         task, mode = name.split("_")[:2]
-        if mode not in MODES or not name.endswith(tuple(f"_s{s}" for s in range(10))):
+        if task not in ("gsm8k", "quality") or mode not in MODES or not name.endswith(tuple(f"_s{s}" for s in range(10))):
             continue  # skips *_repeat and other tagged files
         seed = int(name.rsplit("_s", 1)[1])
         recs = {}

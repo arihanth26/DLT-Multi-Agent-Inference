@@ -33,3 +33,4 @@ results/extended_results_2026-11-06/
 # Result archives shared outside git (Box/OneDrive)
 h100_results_nov26*.tgz
 *.crdownload
+dlt_new_results.tgz
