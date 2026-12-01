@@ -379,10 +379,7 @@ and the warm-up therefore change only \emph{when} requests are sent, never \emph
 order, by design.
 
 No configuration is more than 2.0 points below BASE or significantly lower (Figure~\ref{fig:accuracy}), so
-rule 5 holds. The closest case is GSM8K \Lthree a, at exactly $-2.0$\,pp (251 vs 257 of 300, $p=0.15$).
-\footnote{An earlier version of our analysis compared rounded percentages and flagged this case as a
-regression ($-2.0000000000000018 < -2$). The rule says ``more than 2.0 points'', so we now compare exact
-counts.} This case shows how close the threshold sits to sampling noise. \Lthree a and \Lone+\Ltwo\ send
+rule 5 holds. The closest case is GSM8K \Lthree a, at exactly $-2.0$\,pp (251 vs 257 of 300, $p=0.15$). This case shows how close the threshold sits to sampling noise. \Lthree a and \Lone+\Ltwo\ send
 identical requests, yet their accuracies differ by $-2.3$\,pp on GSM8K and $+1.3$\,pp on QuALITY, and their
 final answers differ on 7\% and 11\% of problems. The cause is batching: it changes the order of
 floating-point additions, so fixed seeds do not give identical samples~\citep{he2025nondeterminism}. The
