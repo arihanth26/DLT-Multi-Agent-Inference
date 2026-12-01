@@ -1,0 +1,535 @@
+\documentclass{article}
+
+% NeurIPS 2026 style: put neurips_2026.sty (from the official template / Overleaf) next to this file.
+% Without it the document still compiles with plain 1-inch margins, for drafting.
+\IfFileExists{neurips_2026.sty}{\usepackage[final]{neurips_2026}}{%
+  \usepackage[margin=1in]{geometry}\usepackage[numbers,sort&compress]{natbib}}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{subcaption}
+
+\newcommand{\Lone}{L1}
+\newcommand{\Ltwo}{L2}
+\newcommand{\Lthree}{L3}
+\newcommand{\Cpar}{C}
+
+\title{Parallel Dispatch, Prefix Caching and Shared Prefill\\in a Real Multi-Agent Workflow: A Preregistered Measurement}
+
+\author{%
+  Tanishk Deo \quad Arihanth Jayavijayan \quad Malhar Jadhav \\
+  Georgia Institute of Technology \\
+  \texttt{\{tdeo7, ajayavijayan3, mjadhav\}@gatech.edu} \\[4pt]
+  \textbf{Video:} \url{[VIDEO LINK]} \quad
+  \textbf{Code:} \url{https://github.com/arihanth26/DLT-Multi-Agent-Inference}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Multi-agent LLM workflows improve answers by making many model calls, which most research code issues
+one after another. We measure how much three serving levers shorten the end-to-end time of an unmodified
+published workflow, Du et al.'s three-agent, two-round debate, served by vLLM on one H100: parallel
+dispatch of a round's calls (\Lone), automatic prefix caching (\Ltwo), and our shared-prefix prefill
+(\Lthree). Five decision rules were preregistered before any data. On GSM8K and long-context QuALITY,
+parallel dispatch cuts median completion time by $2.32\times$ and $2.24\times$ at one task in flight,
+reaching 98\% and 93\% of the critical-path bound, and the gain shrinks to $1.57\times$ and $1.32\times$
+at 32 concurrent debates. Prefix caching barely matters for short math prompts but saves 14.3\,s per
+QuALITY debate under load. Our prefill optimization misses its preregistered targets: vLLM already
+deduplicates the shared prefix. No configuration fails the accuracy guardrail, and an independent rerun
+reproduces the latencies to within 2.5\% (median).
+\end{abstract}
+
+\section{Introduction}
+
+Multi-agent systems, in which several LLM instances exchange messages before answering, are a common way
+to trade compute for reliability. Multi-agent debate~\citep{du2024debate} raised GSM8K accuracy from 77\%
+to 85\% with three agents and two rounds, at the cost of six model calls per problem instead of one, each
+later call re-reading the answers before it. On short math problems these prompts are small. On
+long-document questions every call re-reads thousands of tokens.
+
+Two standard serving techniques address exactly these costs. Issuing independent calls concurrently lets
+the engine batch them, and caching shared prompt prefixes avoids recomputing them. Workflow-aware serving
+systems report large speedups~\citep{luo2025autellix,pan2025kvflow}, but they measure on workloads of
+their choosing, against baselines without these optimizations, and rarely check whether answers change.
+For a practitioner the open questions are concrete. How much do the standard levers save on a published
+workflow served by an already-optimized engine? When do dependencies between rounds or contention from
+other tasks erase the saving? Do the answers survive?
+
+We answer these questions with a preregistered measurement study. The proposal fixed the metric (median
+task completion time), the baseline (the released debate code with prefix caching on, measured by us on
+the same GPU) and five decision rules with numeric thresholds before any data were collected. Our
+contributions are:
+\begin{itemize}
+  \item \textbf{A controlled measurement of three levers on a real workflow.} A full $2\times2$ factorial
+  of parallel dispatch and prefix caching, plus our prefill optimization, on a short-context and a
+  long-context task, at 1 to 32 concurrent debates, with 16{,}470 debates and 108{,}505 model calls.
+  Four of the five preregistered rules hold; the fifth, our own optimization, fails, and we explain why.
+  \item \textbf{A validated accuracy guardrail.} We show that the configurations that change only
+  \emph{when} requests are sent send byte-identical requests, that sampling noise between runs is about
+  as large as the 2-point threshold, and that no configuration regresses.
+  \item \textbf{A reproducible harness and an independent replication.} The released prompts are matched
+  character for character, every request is recorded and audited, and a second team member's
+  independent runs reproduce the latencies and verdicts.
+\end{itemize}
+
+\section{Related Work}
+
+\paragraph{Multi-agent LLM systems.} Debate~\citep{du2024debate} established the parallel fan-out and
+fan-in pattern we study; later work varied the debate protocol~\citep{liang2024divergent} and added a
+judge on QuALITY~\citep{khan2024debate}. AutoGen~\citep{wu2023autogen} popularized manager-serialized
+group chats. \citet{smit2024mad} found that debate's accuracy gains depend strongly on hyperparameters and
+are often within run-to-run variation, which motivates our attention to noise. These papers report
+accuracy and token cost; none reports where wall-clock time goes when the workflow runs on a local engine.
+
+\paragraph{General serving engines.} Orca~\citep{yu2022orca} introduced iteration-level (continuous)
+batching. vLLM~\citep{kwon2023vllm} made the KV cache paged and shareable, which enables its automatic
+prefix caching. SGLang~\citep{zheng2024sglang} reuses shared prefixes through a radix tree, and
+Sarathi-Serve~\citep{agrawal2024sarathi} chunks prefills to protect decode latency. Prompt
+Cache~\citep{gim2024promptcache} and Hydragen~\citep{juravsky2024hydragen} accelerate attention over
+shared prefixes. We use one of these engines, as configured by default, as the baseline rather than as a
+competitor.
+
+\paragraph{Workflow-aware serving.} Parrot~\citep{lin2024parrot} exposes application structure to the
+scheduler. Autellix~\citep{luo2025autellix} schedules whole agent programs and reports 4--15$\times$
+throughput over vLLM without prefix caching, but about $2\times$ over vLLM with it. KVFlow~\citep{pan2025kvflow}
+evicts cache entries by predicted next use and reports up to $2.19\times$ over SGLang with CPU caching,
+but at most $1.25\times$ over plain SGLang. Much of each reported gain disappears against an optimized
+baseline.
+
+\paragraph{Gap.} Prior work tests new mechanisms on chosen workloads and measures latency but not task
+success. We instead measure what the \emph{standard} levers gain on an \emph{unmodified} published
+workflow, how that gain changes with load and round dependencies, and whether answers survive, under
+rules fixed in advance. Recent work shows that batched inference is not bitwise
+deterministic~\citep{he2025nondeterminism}; we quantify what that means for an accuracy guardrail.
+
+\section{Method}
+
+\subsection{Workflow and completion time}
+
+A debate has $A=3$ agents and $R=2$ rounds. In round 1 each agent answers the same prompt; in round 2
+each agent sees its own previous answer and the other agents' answers, and answers again; the final answer
+is the majority vote of the round-2 answers, ties going to the earliest agent, as released. Let
+$\ell_{r,i}$ be the latency of agent $i$'s call in round $r$. Our metric is the completion time $T$ of a
+debate: wall-clock seconds from submission of its first call until the vote is recorded. With calls in
+framework order (sequential dispatch),
+\begin{equation}
+  T_{\text{seq}} \approx \sum_{r=1}^{R}\sum_{i=1}^{A} \ell_{r,i}, \qquad
+  T_{\text{cp}} = \sum_{r=1}^{R} \max_{i} \ell_{r,i},
+\end{equation}
+where $T_{\text{cp}}$ is the critical path: the best any dispatch order could achieve, because round $r+1$
+needs every round-$r$ answer. The critical-path bound on the speedup of parallel dispatch is
+$B = T_{\text{seq}}/T_{\text{cp}} \le A$, with equality only when all answers in a round take equally long.
+A configuration's speedup is $S = \operatorname{median}(T_{\text{BASE}})/\operatorname{median}(T)$, and a
+lever's leave-one-out loss at load $\Cpar$ is $T(\text{both levers without it}) - T(\text{both levers})$.
+
+\subsection{Levers and configurations}
+
+\textbf{BASE} is the released workflow: calls in framework order, on vLLM with automatic prefix caching
+\emph{on}, as preregistered. \textbf{\Lone, parallel dispatch} issues a round's three calls concurrently
+(\texttt{asyncio}), so the engine batches them. \textbf{\Ltwo, prefix caching} is vLLM's automatic prefix
+caching; we switch it off to measure it, which requires a separate server process. \textbf{\Lthree,
+shared-prefix prefill} (ours) sits on top of \Lone+\Ltwo. Its first part sends one warm-up request with the
+shared round-1 prompt before the fan-out, so that the three debaters find it cached. vLLM has no
+prefill-only request, so the warm-up generates one token. Its second part replaces the per-agent round-2
+prompts with one transcript of every answer in fixed order followed by a short agent-specific line, so that
+all three round-2 prompts share a long prefix. The second part changes what each agent reads, so we also
+run \textbf{\Lthree a}, the warm-up alone, whose prompts are identical to \Lone+\Ltwo. Every configuration
+starts from an empty prefix cache (vLLM's \texttt{/reset\_prefix\_cache}), so no configuration inherits
+another's cached prompts. A single-agent run (one call) measures the multi-agent overhead.
+
+\subsection{Load and measurement}
+
+A closed-loop load generator keeps $\Cpar \in \{1, 4, 16, 32\}$ debates in flight; when one finishes, the
+next problem starts. A client-side tracer records each call's submit, first-token and completion times,
+its prompt, cached and output token counts (as reported by vLLM), its sampling seed, and at $\Cpar=1$ the
+full request messages, a SHA-256 hash of them, and the response. Prefill tokens computed per debate are
+$\sum_{\text{calls}} (\text{prompt} - \text{cached})$, warm-ups included.
+
+\subsection{Preregistered decision rules and statistics}
+
+Table~\ref{tab:rules} lists the five rules. H1 (contention) is supported if rules 1, 2 and 5 hold; H3
+(caching) if 3 and 5 hold; H4 (prefill optimization) if 4 and 5 hold; H2 (round dependencies) is reported
+descriptively. At $\Cpar=1$, each problem's $T$ is averaged over seeds 0--2 and the median is taken; under
+load one seed is used, as preregistered. Confidence intervals are paired bootstraps over problems (4{,}000
+resamples)~\citep{efron1993bootstrap}. The accuracy guardrail pools problems and seeds and uses an exact
+two-sided McNemar test on discordant pairs~\citep{mcnemar1947}.
+
+\subsection{Input audit}
+
+The milestone feedback asked us to verify that the prefill optimization does not alter the agents'
+effective inputs. A CPU-only audit (\texttt{pilot/input\_audit.py}) checks four things on the recorded
+$\Cpar=1$ runs. (A) Every round-1 request is byte-identical across BASE, \Lone+\Ltwo, \Lthree a and
+\Lthree. (B) Fixed-upstream replay: BASE's recorded round-1 answers are fed back through the harness's own
+code path, and the round-2 requests each mode builds are compared with BASE's recorded ones. (C) Every
+recorded round-2 request equals its mode's construction from that debate's own round-1 answers. (D) After
+the chat template, the warm-up's token IDs are a prefix of every debater's, and the reusable share predicted
+from tokens matches the cached share vLLM reports.
+
+\section{Experimental Setup}
+
+\paragraph{Tasks and data.} \textbf{GSM8K}~\citep{cobbe2021gsm8k}: the released problem selection
+(\texttt{random.seed(0)}, shuffle the test set, take the first $n$); round-1 prompts are 93 tokens
+(median; 61--176). \textbf{QuALITY}~\citep{pang2022quality}: multiple-choice questions over stories, with
+the story first in every prompt; we take one question per story so that no two problems share a cached
+story, validation stories first and then train stories, up to all 265 distinct stories; round-1 prompts are
+6{,}635 tokens (median; 2{,}380--8{,}538). We use 100 problems per task at $\Cpar=1$ and 300 (GSM8K) or 265
+(QuALITY) under load. GSM8K prompts match Du et al.'s released code character for character (tested);
+QuALITY uses the same template with ``question'' for ``math problem'', repeating the question and options
+but not the story in round 2. We score with our own parser, because the released evaluation script counts
+unparseable answers as correct.
+
+\paragraph{Model and serving.} Llama-3.1-8B-Instruct~\citep{grattafiori2024llama3} in bf16 (snapshot
+\texttt{0e9e39f}), served by vLLM 0.31.0 with its defaults: continuous batching, chunked prefill, CUDA
+graphs, automatic prefix caching with 16-token blocks; \texttt{gpu\_memory\_utilization} 0.90,
+\texttt{max\_model\_len} 32{,}768. Sampling: temperature 0.7, top-p 0.9, at most 512 output tokens. Each
+call's seed is a hash of (run seed, problem, agent, round), so BASE, \Lone+\Ltwo\ and \Lthree a send the
+same seeds. Run seeds 0, 1, 2. No model is trained, so there are no learning-rate, batch-size or
+optimizer settings; the engine's batch size is set dynamically by continuous batching.
+
+\paragraph{Hardware, software and compute.} One NVIDIA H100 80\,GB HBM3 (driver 615.71.09) per job on
+Georgia Tech's PACE-ICE cluster, with 4 CPU cores and 48\,GB host memory; client and server on the same
+node. Python 3.10.13, PyTorch 2.13.0, transformers 5.17.0, vLLM 0.31.0. The primary results cover 80
+preregistered and 11 supply-chain configurations, 16{,}470 debates and 108{,}505 calls, in about 11.0
+H100-hours of measured debate time; pilots, an independent replication (Section~\ref{sec:replication}) and
+reruns add about 25 GPU-hours.
+
+\paragraph{Deviations from the proposal.} Logged with dates in the repository; no threshold changed. (1)
+The prompts were aligned with the released code after the milestone, at the TA's request. (2) QuALITY
+under load uses 265 problems instead of 300, because the dataset has only 265 distinct stories. (3) The
+accuracy guardrail pools seeds and adds a BASE-vs-BASE repeat as a noise floor. (4) \Lthree\ is split into
+\Lthree a and full \Lthree, with a one-token warm-up. (5) $T$ stops after the vote is recorded. (6) A
+supply-chain workflow was added as an exploratory extension (Appendix~\ref{app:scd}).
+
+\section{Results}
+
+\begin{table}[t]
+\centering
+\caption{Preregistered decision rules and their outcomes (primary H100 run). Brackets: paired 95\%
+bootstrap CIs over problems.}
+\label{tab:rules}
+\small
+\begin{tabular}{@{}p{0.29\linewidth}p{0.43\linewidth}p{0.11\linewidth}c@{}}
+\toprule
+Rule (threshold) & Measured & & Verdict \\
+\midrule
+1. \Lone\ speedup at $\Cpar=1$ ($\ge 1.5$, CI lower bound $> 1.2$) & GSM8K $2.32$ [2.19, 2.48]; QuALITY $2.24$ [2.15, 2.37] & & met \\
+2. \Lone\ gain at $\Cpar=32$ less than half its $\Cpar=1$ gain & GSM8K $0.57$ vs $1.32$; QuALITY $0.32$ vs $1.24$ & & met \\
+3. QuALITY \Ltwo\ loss at $\Cpar=16 \ge 2\times$ its $\Cpar=1$ value and $\ge 10\%$ of $T$; GSM8K $< 5\%$ at $\Cpar=1$ & QuALITY $14.33$\,s [13.57, 15.13] vs $0.94$\,s [0.81, 1.08] (141\% of $T$); GSM8K $-1.5\%$ & & met \\
+4. \Lthree\ on QuALITY at $\Cpar=16$: prefill $-30\%$ and median $T$ $-10\%$ & prefill $-7.7\%$; median $T$ $-9.4\%$ (ratio 0.91 [0.88, 0.97]) & & not met \\
+5. No configuration $> 2.0$\,pp below BASE or significantly lower & worst: GSM8K \Lthree a $-2.0$\,pp ($p=0.15$) & & held \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Main results at $\Cpar=1$, 100 problems per task. Median $T$ and accuracy: mean $\pm$ standard
+deviation over seeds 0--2. Speedup: median over problems of the seed-averaged $T$, with paired 95\%
+bootstrap CI. Prefill: tokens computed per debate (median). Cache: share of prompt tokens served from
+cache.}
+\label{tab:main}
+\small
+\begin{tabular}{@{}llrcrrr@{}}
+\toprule
+Task & Configuration & Median $T$ (s) & Speedup vs BASE & Prefill tok. & Cache & Accuracy (\%) \\
+\midrule
+\multirow{7}{*}{GSM8K}
+ & BASE (sequential, cache on) & 6.48 $\pm$ 0.09 & 1.00 & 1{,}832 & 41\% & 85.7 $\pm$ 3.5 \\
+ & Neither lever & 6.41 $\pm$ 0.45 & 0.99 [0.93, 1.05] & 3{,}072 & 0\% & 86.0 $\pm$ 2.6 \\
+ & \Lone\ only & 2.77 $\pm$ 0.03 & 2.35 [2.19, 2.52] & 3{,}090 & 0\% & 84.7 $\pm$ 1.2 \\
+ & \Lone+\Ltwo & 2.69 $\pm$ 0.06 & 2.32 [2.19, 2.48] & 1{,}824 & 41\% & 86.0 $\pm$ 3.5 \\
+ & \Lone+\Ltwo+\Lthree a & 2.72 $\pm$ 0.14 & 2.31 [2.20, 2.47] & 1{,}820 & 43\% & 83.7 $\pm$ 2.5 \\
+ & \Lone+\Ltwo+\Lthree & 3.04 $\pm$ 0.07 & 2.06 [1.93, 2.22] & 1{,}212 & 70\% & 84.3 $\pm$ 4.5 \\
+ & Single agent & 1.25 $\pm$ 0.02 & 5.17 [4.89, 5.55] & 96 & 24\% & 81.3 $\pm$ 3.1 \\
+\midrule
+\multirow{7}{*}{QuALITY}
+ & BASE (sequential, cache on) & 6.89 $\pm$ 0.10 & 1.00 & 8{,}346 & 80\% & 74.3 $\pm$ 3.5 \\
+ & Neither lever & 7.88 $\pm$ 0.14 & 0.88 [0.85, 0.93] & 42{,}584 & 0\% & 73.7 $\pm$ 0.6 \\
+ & \Lone\ only & 4.04 $\pm$ 0.03 & 1.72 [1.65, 1.84] & 42{,}507 & 0\% & 73.0 $\pm$ 5.3 \\
+ & \Lone+\Ltwo & 3.12 $\pm$ 0.09 & 2.24 [2.15, 2.37] & 8{,}424 & 80\% & 75.0 $\pm$ 2.6 \\
+ & \Lone+\Ltwo+\Lthree a & 3.14 $\pm$ 0.01 & 2.17 [2.09, 2.34] & 8{,}421 & 83\% & 76.3 $\pm$ 2.3 \\
+ & \Lone+\Ltwo+\Lthree & 3.06 $\pm$ 0.12 & 2.27 [2.17, 2.42] & 7{,}764 & 86\% & 77.0 $\pm$ 3.0 \\
+ & Single agent & 1.47 $\pm$ 0.03 & 4.54 [4.35, 4.86] & 6{,}670 & 0\% & 71.3 $\pm$ 2.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Parallel dispatch pays at low load (rule 1, H1)}
+
+At one debate in flight, parallel dispatch cuts the median completion time by $2.32\times$ on GSM8K and
+$2.24\times$ on QuALITY (Table~\ref{tab:main}); both lower confidence bounds clear 1.2, so rule 1 holds. The
+gain is almost entirely from dispatch: the seed-to-seed standard deviation of median $T$ is under 0.15\,s
+for every configuration, against a 3.8\,s saving. A debate costs about five times a single-agent call
+(6.5\,s vs 1.25\,s on GSM8K), so parallel dispatch removes about 70\% of the multi-agent latency
+overhead, not all of it.
+
+\subsection{Round dependencies cap the gain (H2)}
+
+The critical-path bound is $B = 2.38$ on GSM8K and $2.39$ on QuALITY, not the ideal 3, because each round
+waits for its longest answer: the three answers of a round differ by 68--70 tokens (median). Measured
+parallel dispatch reaches 98\% (GSM8K) and 93\% (QuALITY) of this bound, so almost nothing beyond the
+dependency structure is left to recover at $\Cpar=1$. Per problem, the remaining gap grows weakly with the
+spread of answer lengths (Spearman $\rho = 0.13$ on GSM8K and $0.36$ on QuALITY, Figure~\ref{fig:h2},
+Appendix~\ref{app:figs}), as H2 predicted.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/latency_vs_load.pdf}
+\caption{Median completion time against the number of concurrent debates $\Cpar$ (error bars: bootstrap
+95\% CI). Turning caching off (\Lone\ only) is harmless on short GSM8K prompts but dominates latency on
+long QuALITY prompts under load, where it becomes slower than BASE.}
+\label{fig:latency}
+\end{figure}
+
+\subsection{Contention erases much of the gain (rule 2, H1)}
+
+Under load, other debates already keep the GPU's batch full, so concurrency within a debate helps less
+(Figure~\ref{fig:speedup}, Table~\ref{tab:load}). The speedup of \Lone\ falls from $2.32\times$ to
+$1.57\times$ on GSM8K and from $2.24\times$ to $1.32\times$ on QuALITY between $\Cpar=1$ and $\Cpar=32$. The
+add-one gain at $\Cpar=32$ is 43\% (GSM8K) and 26\% (QuALITY) of its $\Cpar=1$ value, below the
+preregistered half, so rule 2 holds; with rules 1 and 5, H1 is supported. The decline is steeper on
+QuALITY, whose long prefills saturate the GPU sooner.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/speedup_vs_load.pdf}
+\caption{Speedup of parallel dispatch (BASE / \Lone+\Ltwo) against load, with the preregistered rule 1
+threshold (dashed) and half the $\Cpar=1$ gain (dotted, rule 2).}
+\label{fig:speedup}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Load sweep: median $T$ (s) per configuration, \Lone\ speedup (BASE / \Lone+\Ltwo, 95\% CI) and
+\Ltwo\ leave-one-out loss as a share of $T(\Lone{+}\Ltwo)$. $\Cpar=1$ averages seeds 0--2; $\Cpar>1$ is seed
+0 with 300 (GSM8K) or 265 (QuALITY) problems.}
+\label{tab:load}
+\small
+\begin{tabular}{@{}lrrrrrcr@{}}
+\toprule
+Task & $\Cpar$ & BASE & \Lone\ only & \Lone+\Ltwo & +\Lthree & \Lone\ speedup & \Ltwo\ loss \\
+\midrule
+GSM8K & 1 & 6.50 & 2.77 & 2.81 & 3.15 & 2.32 [2.20, 2.49] & $-1\%$ \\
+      & 4 & 6.91 & 3.29 & 3.07 & 3.40 & 2.25 [2.16, 2.34] & $+7\%$ \\
+      & 16 & 8.10 & 4.91 & 4.22 & 4.34 & 1.92 [1.85, 1.98] & $+16\%$ \\
+      & 32 & 9.26 & 6.85 & 5.91 & 6.47 & 1.57 [1.50, 1.64] & $+16\%$ \\
+\midrule
+QuALITY & 1 & 7.00 & 4.07 & 3.13 & 3.08 & 2.24 [2.15, 2.38] & $+30\%$ \\
+        & 4 & 9.11 & 8.35 & 4.47 & 4.52 & 2.04 [1.91, 2.12] & $+87\%$ \\
+        & 16 & 15.23 & 24.48 & 10.15 & 9.20 & 1.50 [1.45, 1.57] & $+141\%$ \\
+        & 32 & 23.12 & 46.46 & 17.47 & 15.80 & 1.32 [1.29, 1.39] & $+166\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Prefix caching grows with context and load (rule 3, H3)}
+
+On GSM8K at $\Cpar=1$, turning caching off changes $T$ by $-1.5\%$ (CI includes zero): decoding dominates
+93-token prompts. On QuALITY the leave-one-out loss of caching grows from 0.94\,s at $\Cpar=1$ to 14.3\,s at
+$\Cpar=16$ (141\% of $T$) and 29\,s at $\Cpar=32$ (Figure~\ref{fig:caching} in Appendix~\ref{app:figs}).
+Without caching, each QuALITY debate computes about 42{,}500 prefill tokens instead of 8{,}400; under load
+these prefills queue behind each other, and parallel dispatch without caching becomes slower than the
+sequential BASE ($24.5$\,s vs $15.2$\,s at $\Cpar=16$). Rule 3 holds and, with rule 5, H3 is supported. The
+factorial interaction of the two levers at $\Cpar=1$ is small (0.12\,s on GSM8K, 0.00\,s on QuALITY): at low
+load they act independently.
+
+\subsection{Shared-prefix prefill misses its targets (rule 4, H4)}
+
+\Lthree\ cuts the prefill computed per QuALITY debate by only 7.7\% at $\Cpar=16$ and the median time by
+9.4\%, short of the preregistered 30\% and 10\% (Figure~\ref{fig:l3}); rule 4 fails and H4 is not
+supported. Two measurements explain why. First, the premise that parallel debaters each prefill the same
+round-1 prompt does not hold on this engine: with \Lone+\Ltwo\ the three debaters already compute that
+prompt about once per debate (80\% of QuALITY prompt tokens are served from cache, Table~\ref{tab:main}),
+so the warm-up of \Lthree a has nothing to save, and costs 24--414\,ms. Second, the shared round-2
+transcript changes the answers: on GSM8K, \Lthree\ answers are 15\% longer, so although \Lthree\ computes
+34\% fewer prefill tokens it is \emph{slower} ($2.06\times$ vs $2.32\times$). On QuALITY, answers are 4\%
+shorter and \Lthree\ becomes the fastest configuration at $\Cpar=32$ (15.8\,s vs 17.5\,s), which is
+exploratory, since the rule was fixed at $\Cpar=16$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/l3_breakdown.pdf}
+\caption{\Lthree\ at $\Cpar=16$. Top: prefill tokens computed per debate. Bottom: median completion time.
+On GSM8K, \Lthree\ removes a third of the prefill but answers grow longer, so it is not faster.}
+\label{fig:l3}
+\end{figure}
+
+\subsection{Effective inputs and the accuracy guardrail (rule 5)}
+
+The input audit passes completely. For both tasks and all three seeds, 1{,}200 of 1{,}200 round-1 requests
+are identical across BASE, \Lone+\Ltwo, \Lthree a and \Lthree; replaying BASE's recorded round-1 answers
+through the harness reproduces BASE's recorded round-2 requests exactly for \Lone+\Ltwo\ and \Lthree a in
+100 of 100 problems; and every recorded request matches its construction. After tokenization, every
+warm-up is a token prefix of the debaters' prompts, and the reusable share it predicts matches the cached
+share vLLM reports within one point (GSM8K round 1: 92.8\% vs 92.1\%; QuALITY: 99.9\% vs 99.9\%). Parallel
+dispatch and the warm-up therefore change only \emph{when} requests are sent, never \emph{what} is sent.
+Full \Lthree\ keeps the question and all three answers in every round-2 prompt but changes their wording
+and order, by design.
+
+No configuration is more than 2.0 points below BASE or significantly lower (Figure~\ref{fig:accuracy});
+rule 5 holds. The closest case is GSM8K \Lthree a at exactly $-2.0$\,pp (251 vs 257 of 300, $p=0.15$).
+\footnote{An earlier version of our analysis compared floating-point percentages and flagged this case as a
+regression ($-2.0000000000000018 < -2$); the rule says ``more than 2.0 points'', so we compare exact
+integer counts.} This case shows how close the threshold sits to sampling noise. \Lthree a and \Lone+\Ltwo\
+send identical requests, yet their accuracies differ by $-2.3$\,pp on GSM8K and $+1.3$\,pp on QuALITY, and
+their final answers disagree on 7\% and 11\% of problems: batching changes floating-point reduction order,
+so fixed seeds do not give identical samples~\citep{he2025nondeterminism}. The preregistered BASE-vs-BASE
+repeat is not a useful noise floor: sequential dispatch at $\Cpar=1$ is bitwise deterministic, and the
+repeat reproduced every answer. The informative scale is the same-input pair above and the seed-to-seed
+spread of BASE accuracy (82--89\% on GSM8K, 71--78\% on QuALITY).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/accuracy.pdf}
+\caption{Accuracy change against BASE at $\Cpar=1$, pooled over seeds 0--2 (300 problem--seed pairs; paired
+bootstrap 95\% CI). Shaded: the preregistered regression region below $-2$\,pp.}
+\label{fig:accuracy}
+\end{figure}
+
+\subsection{Ablations}
+
+The factorial is itself the ablation. Removing parallel dispatch from \Lone+\Ltwo\ costs 3.7\,s (GSM8K) and
+3.9\,s (QuALITY) per debate at $\Cpar=1$ and 5.1\,s on QuALITY at $\Cpar=16$. Removing caching costs nothing
+on GSM8K at $\Cpar=1$ and 14.3\,s on QuALITY at $\Cpar=16$. Removing both returns to roughly BASE on GSM8K
+and makes QuALITY 14\% slower than BASE. Removing the shared transcript from \Lthree\ (that is, \Lthree a)
+removes both its prefill saving and its answer-length change. The single-agent run bounds what any dispatch
+policy could reach without dropping agents: $5.2\times$ and $4.5\times$ faster than BASE, at 4.4 and 3.0
+points lower accuracy.
+
+\subsection{Replication}
+\label{sec:replication}
+
+A second team member reran 44 of the 80 preregistered configurations and all 11 supply-chain
+configurations from a separate account, in separate jobs on different H100 nodes. On the 55 shared
+configurations the median latency ratio between runs is 1.008, 54 of 55 agree within 10\%, and every rule
+verdict that the replica can compute is unchanged (rule 1: $2.41\times$ and $2.30\times$; Appendix~\ref{app:replication}).
+Accuracy on an identical configuration differs between the two runs by $+0.1 \pm 3.3$\,pp (mean $\pm$ SD
+over configurations), with one of 55 McNemar tests below 0.05 and none after Bonferroni correction: rerun
+noise alone is larger than the 2-point guardrail. Partial runs on A100 GPUs were about $2\times$ slower but
+gave the same parallel speedup ($2.2$--$2.4\times$); with fewer seeds they flag four QuALITY accuracy
+drops, one of them significant before correction, which we discuss in Appendix~\ref{app:replication}.
+
+\section{Conclusion}
+
+On an unmodified published multi-agent workflow served by an optimized engine, the two standard levers do
+most of the work. Parallel dispatch halves completion time at low load and recovers 93--98\% of what round
+dependencies allow, but its benefit shrinks as other tasks fill the GPU. Prefix caching is irrelevant for
+short prompts and indispensable for long ones under load. Our own shared-prefill optimization adds little,
+because the engine already shares the prefix; this negative result is the most transferable finding: on a
+modern engine, a client-side prefill trick must be measured against the engine's own caching, not against
+a baseline without it. No configuration lowered accuracy beyond the guardrail, but the guardrail itself is
+at the scale of run-to-run noise, which future guardrails should calibrate against.
+
+\paragraph{Limitations.} One model (8B), one engine version, one GPU type for the primary results, one
+seed under load, and short closed-loop windows at $\Cpar=32$. QuALITY under load uses 265 problems. The
+supply-chain extension is synthetic and the model is near chance on it. We measure an API-level prefill
+estimate, not a kernel trace.
+
+\paragraph{Future work.} Engine-side scheduling that is aware of round barriers, batch-invariant kernels to
+make accuracy comparisons deterministic, and serial workflows (AutoGen-style group chats) where caching
+rather than dispatch should dominate.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+
+\section{Additional figures}
+\label{app:figs}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/caching_vs_load.pdf}
+\caption{Cost of turning prefix caching off (\Ltwo\ leave-one-out loss, \% of $T(\Lone{+}\Ltwo)$) against
+load, with the rule 3 thresholds.}
+\label{fig:caching}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/h2_gap.pdf}
+\caption{H2: per problem, the gap between the critical-path bound and the measured speedup, against the
+within-round spread of answer lengths ($\Cpar=1$, 300 problem--seed pairs per task).}
+\label{fig:h2}
+\end{figure}
+
+\section{Replication details}
+\label{app:replication}
+
+\begin{table}[h]
+\centering
+\caption{Independent reruns compared with the primary run on the configurations both completed (same
+problems and seeds). A100 runs are a cross-hardware check and are not pooled with H100 results.}
+\label{tab:replication}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Replica & Configs & Median $T$ ratio & Within 10\% & Acc. diff (pp) & Answer agreement \\
+\midrule
+H100 80GB (separate account) & 55 & 1.008 & 54/55 & $+0.09 \pm 3.28$ & 86\% \\
+A100 80GB (cross-hardware) & 23 & 1.886 & 0/23 & $-0.17 \pm 3.67$ & 86\% \\
+A100 40GB (cross-hardware) & 8 & 2.165 & 0/8 & $+0.50 \pm 2.69$ & 88\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The H100 replica's rule 1 speedups are $2.41\times$ [2.26, 2.52] (GSM8K) and $2.30\times$ [2.18, 2.42]
+(QuALITY); its GSM8K caching loss is $-0.2\%$ of $T$; and all of its rule 5 comparisons hold. It did not run
+the $\Cpar=16$ and $\Cpar=32$ configurations needed for rules 2--4. The A100 80GB replica (23 configurations,
+seeds 0 and 1 only) flags four QuALITY comparisons below $-2$\,pp: \Lone+\Ltwo\ $-4.5$\,pp ($n=200$,
+$p=0.08$), \Lthree a $-4.5$\,pp ($p=0.11$), neither lever $-4.0$\,pp ($n=100$, $p=0.42$), and \Lone\ only
+$-11.0$\,pp ($n=100$, one seed, $p=0.019$). The last is significant before correction but not after a
+Bonferroni correction over that replica's ten guardrail comparisons ($0.05/10$), and the same configuration
+shows no drop on H100 in either the primary run ($-1.3$\,pp) or the H100 replica. We report it rather than
+dismiss it: on different hardware with one seed, the guardrail cannot rule out a regression for this
+configuration. Full tables are in
+\texttt{results/replication/}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/replication_latency.pdf}
+\caption{Median completion time per configuration, primary run against replica. Left: same GPU type
+(shaded: $\pm10\%$). Right: A100 runs, about twice as slow.}
+\label{fig:replication}
+\end{figure}
+
+\section{Supply-chain extension (exploratory)}
+\label{app:scd}
+
+To test a workflow that mixes parallel and serial steps, we built a synthetic supply-chain disruption task:
+three specialists debate a choice among four plans over a 3{,}473-token dossier (stages 1--2, parallel),
+then an AutoGen-style coordinator selects a specialist, asks a follow-up and decides (stage 3, serial); nine
+calls per task, gold answers from an exact cost solver. \Lone+\Ltwo\ speeds it up by $2.05\times$ [2.01,
+2.18] at $\Cpar=1$ and $1.61\times$ at $\Cpar=16$; without caching, parallel dispatch at $\Cpar=16$ is slower
+than BASE ($0.96\times$); \Lthree\ cuts prefill by 14\% but not time. The serial stage grows from 18\% of $T$
+under BASE to 37\% under \Lone, so serial calls bound further gains. Final-answer accuracy is 20--30\% on a
+four-way choice, close to chance, so this extension supports latency findings only.
+
+\section{Reproducibility}
+
+The code zip's README gives setup and the exact commands. In short: \texttt{slurm/campaign.sbatch} runs
+every configuration (resumable); \texttt{python -m pilot.analyze results/final\_NVIDIA-H100-80GB-HBM3}
+prints Table~\ref{tab:rules} and the headline number; \texttt{pilot.input\_audit},
+\texttt{pilot.figures} and \texttt{pilot.replication} produce the audit, figures and replication tables. The
+raw traces (91 files, about 420\,MB) are linked from the README. Model snapshot \texttt{0e9e39f}; vLLM
+0.31.0; seeds 0, 1, 2; 26 unit tests run without a GPU.
+
+\section{AI Tools Used}
+
+[TEAM TO COMPLETE: list each AI tool, what it was used for (e.g., code scaffolding, analysis scripts,
+figure code, drafting and editing text), and how its output was checked. All numbers in this report come
+from \texttt{pilot.analyze}, \texttt{pilot.input\_audit} and \texttt{pilot.replication} run on the recorded
+traces, and every script is covered by unit tests or was checked against the raw data.]
+
+\end{document}
