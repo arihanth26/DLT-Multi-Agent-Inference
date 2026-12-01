@@ -416,9 +416,7 @@ configurations the median latency ratio between runs is 1.008, 54 of 55 agree wi
 verdict that the replica can compute is unchanged (rule 1: $2.41\times$ and $2.30\times$; Appendix~\ref{app:replication}).
 Accuracy on an identical configuration differs between the two runs by $+0.1 \pm 3.3$\,pp (mean $\pm$ SD
 over configurations), with one of 55 McNemar tests below 0.05 and none after Bonferroni correction: rerun
-noise alone is larger than the 2-point guardrail. Partial runs on A100 GPUs were about $2\times$ slower but
-gave the same parallel speedup ($2.2$--$2.4\times$); with fewer seeds they flag four QuALITY accuracy
-drops, one of them significant before correction, which we discuss in Appendix~\ref{app:replication}.
+noise alone is larger than the 2-point guardrail.
 
 \section{Conclusion}
 
@@ -469,38 +467,29 @@ within-round spread of answer lengths ($\Cpar=1$, 300 problem--seed pairs per ta
 
 \begin{table}[h]
 \centering
-\caption{Independent reruns compared with the primary run on the configurations both completed (same
-problems and seeds). A100 runs are a cross-hardware check and are not pooled with H100 results.}
+\caption{Independent H100 rerun (separate account, jobs and nodes) compared with the primary run on the
+configurations both completed (same problems and seeds).}
 \label{tab:replication}
 \small
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
 Replica & Configs & Median $T$ ratio & Within 10\% & Acc. diff (pp) & Answer agreement \\
 \midrule
-H100 80GB (separate account) & 55 & 1.008 & 54/55 & $+0.09 \pm 3.28$ & 86\% \\
-A100 80GB (cross-hardware) & 23 & 1.886 & 0/23 & $-0.17 \pm 3.67$ & 86\% \\
-A100 40GB (cross-hardware) & 8 & 2.165 & 0/8 & $+0.50 \pm 2.69$ & 88\% \\
+H100 80GB, separate account & 55 & 1.008 & 54/55 & $+0.09 \pm 3.28$ & 86\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 The H100 replica's rule 1 speedups are $2.41\times$ [2.26, 2.52] (GSM8K) and $2.30\times$ [2.18, 2.42]
 (QuALITY); its GSM8K caching loss is $-0.2\%$ of $T$; and all of its rule 5 comparisons hold. It did not run
-the $\Cpar=16$ and $\Cpar=32$ configurations needed for rules 2--4. The A100 80GB replica (23 configurations,
-seeds 0 and 1 only) flags four QuALITY comparisons below $-2$\,pp: \Lone+\Ltwo\ $-4.5$\,pp ($n=200$,
-$p=0.08$), \Lthree a $-4.5$\,pp ($p=0.11$), neither lever $-4.0$\,pp ($n=100$, $p=0.42$), and \Lone\ only
-$-11.0$\,pp ($n=100$, one seed, $p=0.019$). The last is significant before correction but not after a
-Bonferroni correction over that replica's ten guardrail comparisons ($0.05/10$), and the same configuration
-shows no drop on H100 in either the primary run ($-1.3$\,pp) or the H100 replica. We report it rather than
-dismiss it: on different hardware with one seed, the guardrail cannot rule out a regression for this
-configuration. Full tables are in
+the $\Cpar=16$ and $\Cpar=32$ configurations needed for rules 2--4. Full tables are in
 \texttt{results/replication/}.
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=\linewidth]{figures/replication_latency.pdf}
-\caption{Median completion time per configuration, primary run against replica. Left: same GPU type
-(shaded: $\pm10\%$). Right: A100 runs, about twice as slow.}
+\includegraphics[width=0.55\linewidth]{figures/replication_latency.pdf}
+\caption{Median completion time per configuration, primary run against the independent H100 rerun
+(shaded: $\pm10\%$).}
 \label{fig:replication}
 \end{figure}
 

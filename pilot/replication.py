@@ -146,7 +146,9 @@ def figures(results, out_dir):
     markers = ["o", "s", "^"]
     groups = [("Same GPU type (H100 80 GB)", [r for r in results if "A100" not in r["replica"]]),
               ("Different GPU type (A100), cross-hardware", [r for r in results if "A100" in r["replica"]])]
-    fig, axes = plt.subplots(1, 2, figsize=(7, 3.1))
+    groups = [g for g in groups if g[1]]
+    fig, axes = plt.subplots(1, len(groups), figsize=(3.6 * len(groups), 3.1), squeeze=False)
+    axes = axes[0]
     for ax, (title, group) in zip(axes, groups):
         lo, hi = 1.0, 60.0
         ax.fill_between([lo, hi], [lo * 0.9, hi * 0.9], [lo * 1.1, hi * 1.1], color="#efefef", zorder=0)
