@@ -88,16 +88,22 @@ contributions are:
 
 \paragraph{Multi-agent LLM systems.} Debate~\citep{du2024debate} established the parallel fan-out and
 fan-in pattern we study; \citet{khan2024debate} added a judge and ran debate on QuALITY, our long-context
-task. AutoGen~\citep{wu2023autogen} popularized manager-serialized group chats. These papers report
+task. AutoGen~\citep{wu2023autogen} popularized manager-serialized group chats. \citet{smit2024mad} found
+that debate's accuracy gains depend strongly on its hyperparameters and are often within run-to-run
+variation, which motivates our attention to noise. These papers report
 accuracy and token cost; none reports where wall-clock time goes when the workflow runs on a local engine,
 or how much of an accuracy difference between two runs is noise.
 
 \paragraph{General serving engines.} Orca~\citep{yu2022orca} introduced iteration-level (continuous)
 batching. vLLM~\citep{kwon2023vllm} made the KV cache paged and shareable, which enables its automatic
-prefix caching. SGLang~\citep{zheng2024sglang} reuses shared prefixes through a radix tree. We use one of
-these engines, as configured by default, as the baseline rather than as a competitor.
+prefix caching. SGLang~\citep{zheng2024sglang} reuses shared prefixes through a radix tree, and
+Sarathi-Serve~\citep{agrawal2024sarathi} chunks long prefills so that they do not stall ongoing decodes, a
+technique vLLM enables by default. Prompt Cache~\citep{gim2024promptcache} reuses attention states of
+prompt modules across requests. We use one of these engines, as configured by default, as the baseline
+rather than as a competitor.
 
-\paragraph{Workflow-aware serving.} Autellix~\citep{luo2025autellix} schedules whole agent programs and reports 4--15$\times$
+\paragraph{Workflow-aware serving.} Parrot~\citep{lin2024parrot} exposes the structure of multi-call
+applications to the scheduler. Autellix~\citep{luo2025autellix} schedules whole agent programs and reports 4--15$\times$
 throughput over vLLM without prefix caching, but about $2\times$ over vLLM with it. KVFlow~\citep{pan2025kvflow}
 evicts cache entries by predicted next use and reports up to $2.19\times$ over SGLang with CPU caching,
 but at most $1.25\times$ over plain SGLang. Much of each reported gain disappears against an optimized
