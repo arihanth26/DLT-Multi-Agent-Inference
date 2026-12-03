@@ -208,7 +208,10 @@ aligned with the released code. (2) QuALITY under load uses 265 problems instead
 dataset has 265 distinct stories. (3) The accuracy guardrail pools seeds, with a BASE-vs-BASE repeat as a
 noise floor. (4) \Lthree\ is split into \Lthree a and full \Lthree, with a one-token warm-up. (5) $T$ stops
 when the vote is recorded. (6) A supply-chain workflow was added as an exploratory extension
-(Appendix~\ref{app:scd}).
+(Appendix~\ref{app:scd}). (7) The rounds sweep ($R \in \{2,3,4\}$) and the reduced
+KV-memory sweep were not run for lack of time; the proposal's fallback order dropped the stretch workloads
+and then the rounds sweep, and the supply-chain extension took the place of the stretch workloads. H3's
+prediction that caching gains end when concurrent prompts exhaust KV-cache memory is therefore untested.
 
 \section{Results}
 
@@ -278,8 +281,7 @@ The critical-path bound is $B = 2.38$ on GSM8K and $2.39$ on QuALITY rather than
 waits for its longest answer and the three answers of a round differ by 68--70 tokens (median). Parallel
 dispatch reaches 98\% (GSM8K) and 93\% (QuALITY) of the bound, which leaves little to recover at $\Cpar=1$
 beyond the round structure itself. Per problem, the remaining gap grows weakly with the spread of answer
-lengths (Spearman $\rho = 0.13$ on GSM8K, $0.36$ on QuALITY; Figure~\ref{fig:h2} in
-Appendix~\ref{app:figs}), as H2 expected.
+lengths (Spearman $\rho = 0.13$ on GSM8K, $0.36$ on QuALITY; Figure~\ref{fig:h2}), as H2 expected.
 
 \begin{figure}[t]
 \centering
@@ -288,6 +290,14 @@ Appendix~\ref{app:figs}), as H2 expected.
 95\% CI). Turning caching off (\Lone\ only) costs little on short GSM8K prompts but dominates
 latency on long QuALITY prompts under load, where it is slower than BASE.}
 \label{fig:latency}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/h2_gap.pdf}
+\caption{H2: per problem, the gap between the critical-path bound and the measured speedup, against the
+within-round spread of answer lengths ($\Cpar=1$, 300 problem--seed pairs per task).}
+\label{fig:h2}
 \end{figure}
 
 \subsection{Contention erases much of the gain (rule 2, H1)}
@@ -336,11 +346,19 @@ QuALITY & 1 & 7.00 & 4.07 & 3.13 & 3.08 & 2.24 [2.15, 2.38] & $+30\%$ \\
 On GSM8K at $\Cpar=1$, turning caching off changes $T$ by $-1.5\%$, with a confidence interval that
 includes zero, since decoding dominates 93-token prompts. On QuALITY the leave-one-out loss of caching grows
 from 0.94\,s at $\Cpar=1$ to 14.3\,s at $\Cpar=16$ (141\% of $T$) and 29\,s at $\Cpar=32$
-(Figure~\ref{fig:caching} in Appendix~\ref{app:figs}). Without caching, each QuALITY debate computes about
+(Figure~\ref{fig:caching}). Without caching, each QuALITY debate computes about
 42{,}500 prefill tokens instead of 8{,}400; under load these prefills queue behind each other, and parallel
 dispatch without caching becomes slower than the sequential BASE ($24.5$\,s against $15.2$\,s at
 $\Cpar=16$). Rule 3 holds and, with rule 5, H3 is supported. At $\Cpar=1$ the two levers barely interact
 (0.12\,s on GSM8K, 0.00\,s on QuALITY).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/caching_vs_load.pdf}
+\caption{Cost of turning prefix caching off (\Ltwo\ leave-one-out loss, \% of $T(\Lone{+}\Ltwo)$) against
+load, with the rule 3 thresholds.}
+\label{fig:caching}
+\end{figure}
 
 \subsection{The prefill optimization misses its targets (rule 4, H4)}
 
@@ -391,6 +409,20 @@ bootstrap 95\% CI). Shaded: the preregistered regression region below $-2$\,pp.}
 \label{fig:accuracy}
 \end{figure}
 
+\subsection{Error analysis: what the second round does}
+
+The recorded responses show where debate's accuracy comes from. For BASE, the majority vote of the
+round-1 answers is already 85.0\% correct on GSM8K and 74.7\% on QuALITY, against 81.3\% and 71.3\% for a
+single agent, while the second round moves accuracy only to 85.7\% and 74.3\%: on GSM8K it fixes 8 debates
+and breaks 6, and on QuALITY it fixes 21 and breaks 22. Most of the gain over a single agent therefore
+comes from voting over three independent answers, and the second round, which carries half of the calls and
+most of the prompt length, changes the outcome of few debates. Agreement in round 2 is a strong signal of
+correctness: unanimous debates are 96\% correct on GSM8K and 87\% on QuALITY, split debates 37\% and
+39\%. Full \Lthree\ makes agents agree more often on QuALITY (86\% of debates unanimous, against 74\% for
+BASE and 78\% for \Lone+\Ltwo), but its unanimous answers are slightly less often correct (83\% against
+87\% and 86\%), consistent with agents converging on a shared transcript rather than on the right answer.
+Answer parsing is not a source of error: 5 of 5{,}400 round-2 answers could not be parsed.
+
 \subsection{Ablations}
 
 The factorial serves as the ablation. Removing parallel dispatch from \Lone+\Ltwo\ costs 3.7\,s (GSM8K) and
@@ -425,8 +457,8 @@ run-to-run noise, and future guardrails should be set against measured noise.
 
 \paragraph{Limitations.} One model (8B), one engine version and one GPU type for the primary results; one
 seed under load and short closed-loop windows at $\Cpar=32$; 265 QuALITY problems under load; a synthetic
-supply-chain extension on which the model is near chance; and prefill estimated from server-reported token
-counts rather than a kernel trace.
+supply-chain extension on which the model is near chance; prefill estimated from server-reported token
+counts rather than a kernel trace; and no rounds or KV-memory sweeps.
 
 \paragraph{Future work.} Engine-side scheduling aware of round barriers, batch-invariant inference kernels
 that would make accuracy comparisons exact, and serial workflows such as AutoGen group chats, where caching
@@ -437,25 +469,6 @@ rather than dispatch should dominate.
 \bibliography{refs}
 
 \appendix
-
-\section{Additional figures}
-\label{app:figs}
-
-\begin{figure}[h]
-\centering
-\includegraphics[width=\linewidth]{figures/caching_vs_load.pdf}
-\caption{Cost of turning prefix caching off (\Ltwo\ leave-one-out loss, \% of $T(\Lone{+}\Ltwo)$) against
-load, with the rule 3 thresholds.}
-\label{fig:caching}
-\end{figure}
-
-\begin{figure}[h]
-\centering
-\includegraphics[width=\linewidth]{figures/h2_gap.pdf}
-\caption{H2: per problem, the gap between the critical-path bound and the measured speedup, against the
-within-round spread of answer lengths ($\Cpar=1$, 300 problem--seed pairs per task).}
-\label{fig:h2}
-\end{figure}
 
 \section{Replication details}
 \label{app:replication}
@@ -511,9 +524,11 @@ snapshot \texttt{0e9e39f}, vLLM 0.31.0, seeds 0, 1 and 2; the 26 unit tests run 
 
 \section{AI Tools Used}
 
-[TEAM TO COMPLETE: list each AI tool, what it was used for (e.g., code scaffolding, analysis scripts,
-figure code, drafting and editing text), and how its output was checked. All numbers in this report come
-from \texttt{pilot.analyze}, \texttt{pilot.input\_audit} and \texttt{pilot.replication} run on the recorded
-traces, and every script is covered by unit tests or was checked against the raw data.]
+Claude Code (Anthropic) was used for code scaffolding, analysis and figure scripts, and for drafting and
+editing report text; we revised the text, checked every number against the outputs of
+\texttt{pilot.analyze}, \texttt{pilot.input\_audit} and \texttt{pilot.replication}, and reviewed and
+tested the code (26 unit tests). OpenAI Codex was used during the November pilot for run management and
+pilot analysis scripts. We replicated our own runs, reviewed the code to confirm that the tests were
+accurate, developed the benchmark ideas with the professor, and wrote the report and slides.
 
 \end{document}
