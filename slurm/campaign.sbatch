@@ -2,7 +2,7 @@
 # Final-results campaign: does as much of the remaining grid as one GPU allocation allows, in
 # priority order, and resumes where it stopped when resubmitted.
 #
-#   source <DLT>/env.sh && cd <repo>
+#   export VENV=<venv> HF_HOME=<hf cache>   (or DLT=<folder with dlt-venv/ and hf/>); cd <repo>
 #   sbatch slurm/campaign.sbatch                                   # H100 (as in the proposal)
 #   sbatch --gres=gpu:a100:1 slurm/campaign.sbatch                 # A100 (logged revision)
 #   ONLY=c1 sbatch ...      # restrict to one phase: c1 | noise | load | scd
@@ -24,7 +24,7 @@
 
 set -uo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
-: "${DLT:?source env.sh before sbatch}"
+if [ -z "${VENV:-}" ] || [ -z "${HF_HOME:-}" ]; then : "${DLT:?set DLT (folder with dlt-venv/ and hf/), or set both VENV and HF_HOME}"; fi
 source "${VENV:-$DLT/dlt-venv}/bin/activate"
 export HF_HOME="${HF_HOME:-$DLT/hf}" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
 JOB="${SLURM_JOB_ID:-local$(date +%s)}"

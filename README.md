@@ -94,12 +94,13 @@ regenerates them exactly (gold letters A/B/C/D = 79/81/66/74).
 
 ## Reproduce the results
 
-**On a Slurm cluster (as we ran it).** From the repository root, with the venv active:
+**On a Slurm cluster (as we ran it, on Georgia Tech PACE-ICE).** From the repository root, with the venv
+active:
 
 ```bash
-export DLT=<folder holding dlt-venv/ and hf/>   # or set VENV=<venv> and HF_HOME=<hf cache>
+export VENV=$PWD/.venv HF_HOME=${HF_HOME:-$HOME/.cache/huggingface}   # or DLT=<folder with dlt-venv/ and hf/>
 sbatch slurm/smoke.sbatch                        # optional, ~15 min end-to-end check
-sbatch slurm/campaign.sbatch                     # resubmit until the log ends "0 run"
+sbatch --cpus-per-task=4 --mem=48G slurm/campaign.sbatch   # as run; resubmit until the log ends "0 run"
 python -m pilot.analyze results/final_NVIDIA-H100-80GB-HBM3 --json results/final_numbers.json \
     > results/final_report.md                   # all five rule verdicts; rule 1 = headline
 python -m pilot.input_audit results/final_NVIDIA-H100-80GB-HBM3 \
@@ -114,6 +115,17 @@ supply-chain extension. A complete configuration file is skipped and a partial o
 so resubmitting continues where a job stopped; several jobs of one account split the work.
 `ONLY=c1|noise|load|scd` restricts a job to one phase. Results land in
 `results/final_<GPU model>/`, so runs on different GPU types never mix.
+
+`slurm/campaign.sbatch` has ICE-specific lines (`-q coc-ice`, `--gres=gpu:h100:1`, `--exclude=...`); change
+them for another cluster. On ICE, the home directory has a 30 GB quota: put the venv, `PIP_CACHE_DIR` and
+`HF_HOME` on scratch (`pace-quota` shows the path). Access to the gated Llama model can take a few hours to
+be approved. Jobs run with `HF_HUB_OFFLINE=1`, so cache the model and datasets on the login node first.
+The full campaign takes about 11 H100-hours of measured debate time.
+
+A rerun reproduces the rule verdicts and the latencies within run-to-run variation (an independent rerun
+on other H100 nodes matched per-configuration median latencies with a median absolute difference of 2.5%;
+`results/replication/`), but not bit-identical timings or answers: batched inference is not exactly
+repeatable. The raw traces linked below reproduce every reported number exactly.
 
 **On any machine with a GPU (no Slurm).** Start the server, then run single configurations:
 
