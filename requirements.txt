@@ -4,5 +4,5 @@ openai>=1.40
 huggingface_hub>=0.24
 datasets>=2.20
 pytest>=8.0
-numpy>=1.26  # imported by the HumanEval+ test harness
+numpy>=1.26
 matplotlib>=3.8  # pilot/figures.py

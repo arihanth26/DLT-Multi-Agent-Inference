@@ -72,8 +72,8 @@ Python 3.10+, a CUDA GPU with 80 GB for the server, and a Hugging Face account w
 `meta-llama/Llama-3.1-8B-Instruct` (gated; request it on the model page).
 
 ```bash
-git clone -b pilot-initial-results https://github.com/arihanth26/DLT-Multi-Agent-Inference.git
-cd DLT-Multi-Agent-Inference
+unzip dlt_code_submission.zip && cd DLT-Multi-Agent-Inference
+# (or: git clone -b pilot-initial-results https://github.com/arihanth26/DLT-Multi-Agent-Inference.git)
 python -m venv .venv && source .venv/bin/activate
 pip install -U pip
 pip install -r requirements.txt -r requirements-serving.txt   # vLLM 0.31.0 and client deps
@@ -152,7 +152,7 @@ and pass `--apc off`. File names follow `<task>_<mode>_apc<on|off>_C<conc>_s<see
 - `results/figures/`: the report figures (PDF/PNG) and `figures_data.csv` with every plotted number.
 
 The raw per-debate traces behind these files (91 JSONL files, about 420 MB, one H100 80 GB) are
-too large for the code zip. Download them from [dlt_final_raw_results_h100.tgz](https://gtvault-my.sharepoint.com/:u:/g/personal/tdeo7_gatech_edu/IQAF6qsaXjl8QbUZqbZ_tfFwAW60W2PIGOlKO4ovKq-LbM4?e=CTQ2eX) (Georgia Tech login; 104 MB, sha256 73a0d3cb...) and unpack them so that the
+too large for the code zip. Download them from [dlt_final_raw_results_h100.tgz](https://gtvault-my.sharepoint.com/:u:/g/personal/tdeo7_gatech_edu/IQAF6qsaXjl8QbUZqbZ_tfFwAW60W2PIGOlKO4ovKq-LbM4?e=CTQ2eX) (Georgia Tech login; 104 MB, sha256 73a0d3cbee4a135dd8b8ca185c79dbc740ba43e10c3ef7d6ffc508f2aea0d5b9) and unpack them so that the
 files sit in `results/final_NVIDIA-H100-80GB-HBM3/`; then
 `python -m pilot.analyze results/final_NVIDIA-H100-80GB-HBM3` reproduces the report without a GPU.
 
@@ -167,20 +167,25 @@ time, the coordinator's chosen specialist and the stage-2 vote.
 
 ## Deviations from the proposal
 
-1. **Baseline aligned with the released implementation** (TA feedback, Nov 21): GSM8K prompts
-   and problem selection match Du et al. `gsm/gen_gsm.py` (commit 9846749) character for
-   character (`tests/test_released_prompts.py`). QuALITY applies the same template, repeating
-   the question and options but not the story in round 2. We keep our own answer parser: the
-   released eval script counts unparseable answers as correct.
-2. **Revision 1:** QuALITY draws validation stories first, then train stories (up to 265).
-3. **Revision 2:** a BASE-vs-BASE repeat is the noise floor for the accuracy guardrail.
-   Accuracy at C=1 pools seeds 0-2, paired by problem and seed.
-4. **Revision 3:** L3 is split into L3a (1-token warm-up only; prompts unchanged, verified by
-   `pilot/input_audit.py`) and full L3 (adds the shared round-2 transcript, which changes the
-   round-2 prompt by design). vLLM has no prefill-only request, so the warm-up generates one token;
-   its time and tokens count toward L3.
-5. **Revision 4:** the latency clock stops after the majority vote.
-6. **Supply-chain workload** added as an exploratory extension; it is not part of any
+These are the seven deviations listed in the report (Section 4), in the same order.
+
+1. **Prompts aligned with the released implementation** (after the milestone, at the TA's request):
+   GSM8K prompts and problem selection match Du et al. `gsm/gen_gsm.py` (commit 9846749) character
+   for character (`tests/test_released_prompts.py`). QuALITY applies the same template, repeating
+   the question and options but not the story in round 2. We keep our own answer parser, because
+   the released evaluation script counts unparseable answers as correct.
+2. **QuALITY under load uses 265 problems instead of 300**, because the dataset has 265 distinct
+   stories; we take one question per story, validation stories first and then train stories.
+3. **The accuracy guardrail pools seeds 0-2**, paired by problem and seed, with a BASE-vs-BASE
+   repeat as a noise floor.
+4. **L3 is split into L3a and full L3.** L3a is the warm-up alone (prompts unchanged, verified by
+   `pilot/input_audit.py`); full L3 adds the shared round-2 transcript, which changes the round-2
+   prompt. vLLM has no prefill-only request, so the warm-up generates one token; its time and
+   tokens count toward L3.
+5. **Completion time T stops when the majority vote is recorded.**
+6. **A supply-chain workflow was added** as an exploratory extension; it is not part of any
    preregistered decision rule.
+7. **The rounds sweep (R in {2,3,4}) and the reduced KV-memory sweep were not run** for lack of
+   time, so H3's prediction about exhausting KV-cache memory is untested.
 
 No preregistered threshold was changed.
