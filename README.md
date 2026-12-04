@@ -138,7 +138,7 @@ and pass `--apc off`. File names follow `<task>_<mode>_apc<on|off>_C<conc>_s<see
 - `results/figures/`: the report figures (PDF/PNG) and `figures_data.csv` with every plotted number.
 
 The raw per-debate traces behind these files (91 JSONL files, about 420 MB, one H100 80 GB) are
-too large for the code zip. Download them from **[RAW RESULTS LINK]** and unpack them so that the
+too large for the code zip. Download them from [dlt_final_raw_results_h100.tgz](https://gtvault-my.sharepoint.com/:u:/g/personal/tdeo7_gatech_edu/IQAF6qsaXjl8QbUZqbZ_tfFwAW60W2PIGOlKO4ovKq-LbM4?e=CTQ2eX) (Georgia Tech login; 104 MB, sha256 73a0d3cb...) and unpack them so that the
 files sit in `results/final_NVIDIA-H100-80GB-HBM3/`; then
 `python -m pilot.analyze results/final_NVIDIA-H100-80GB-HBM3` reproduces the report without a GPU.
 
