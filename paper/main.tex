@@ -46,10 +46,10 @@ our own (\Lthree) gain on Du et al.'s released three-agent, two-round debate, se
 under five decision rules preregistered before any data. At one debate in flight, parallel dispatch cuts
 median task completion time by $2.32\times$ on GSM8K and $2.24\times$ on long-context QuALITY, 98\% and
 93\% of the critical-path bound, and the gain falls to $1.57\times$ and $1.32\times$ at 32 concurrent
-debates. Prefix caching matters little for short math prompts but saves 14.3\,s per QuALITY debate at 16
-concurrent debates. \Lthree\ misses its preregistered targets, because vLLM already shares the round-1
+debates. Prefix caching matters little for short math prompts at low load but saves 14.3\,s per QuALITY debate at
+16 concurrent debates. \Lthree\ misses its preregistered targets, because vLLM already shares the round-1
 prefix among parallel debaters. No configuration fails the accuracy guardrail, and an independent rerun
-reproduces the latencies within 2.5\% (median).
+reproduces per-configuration median latencies with a median absolute difference of 2.5\%.
 \end{abstract}
 
 \section{Introduction}
@@ -74,7 +74,8 @@ released debate code with prefix caching on, measured by us on the same hardware
 before any data were collected. Our contributions are:
 \begin{itemize}
   \item A preregistered measurement of parallel dispatch and prefix caching, as a full $2\times2$
-  factorial, on an unmodified published workflow at 1 to 32 concurrent debates (16{,}470 debates, 108{,}505
+  factorial, on a published workflow run with its released prompts (adapted for QuALITY) at 1 to 32 concurrent
+  debates (16{,}470 debates, 108{,}505
   model calls), with a map of where each lever helps and where it stops helping; four of the five decision
   rules hold.
   \item A prefill optimization (\Lthree) and a negative result for it: vLLM already shares the round-1
@@ -127,7 +128,9 @@ order,
 \end{equation}
 where $T_{\text{cp}}$ is the critical path. Because round $r+1$ needs every round-$r$ answer, no dispatch
 order beats it, and the speedup of parallel dispatch is bounded by $B = T_{\text{seq}}/T_{\text{cp}} \le A$,
-with equality only when all answers in a round take equally long. A configuration's speedup is
+with equality only when all answers in a round take equally long. We estimate $B$ from the call latencies of
+the sequential run. A parallel run samples its own answers, whose lengths differ, so on an individual problem
+it can finish faster than the sequential run's critical path, although it never beats its own. A configuration's speedup is
 $S = \operatorname{median}(T_{\text{BASE}})/\operatorname{median}(T)$, and a lever's contribution at load
 $\Cpar$ is its leave-one-out loss, $T(\text{both levers without it}) - T(\text{both levers})$.
 
@@ -228,16 +231,17 @@ Rule (threshold) & Measured & & Verdict \\
 1. \Lone\ speedup at $\Cpar=1$ ($\ge 1.5$, CI lower bound $> 1.2$) & GSM8K $2.32$ [2.19, 2.48]; QuALITY $2.24$ [2.15, 2.37] & & met \\
 2. \Lone\ gain at $\Cpar=32$ less than half its $\Cpar=1$ gain & GSM8K $0.57$ vs $1.32$; QuALITY $0.32$ vs $1.24$ & & met \\
 3. QuALITY \Ltwo\ loss at $\Cpar=16 \ge 2\times$ its $\Cpar=1$ value and $\ge 10\%$ of $T$; GSM8K $< 5\%$ at $\Cpar=1$ & QuALITY $14.33$\,s [13.57, 15.13] vs $0.94$\,s [0.81, 1.08] (141\% of $T$); GSM8K $-1.5\%$ & & met \\
-4. \Lthree\ on QuALITY at $\Cpar=16$: prefill $-30\%$ and median $T$ $-10\%$ & prefill $-7.7\%$; median $T$ $-9.4\%$ (ratio 0.91 [0.88, 0.97]) & & not met \\
-5. No configuration $> 2.0$\,pp below BASE or significantly lower & worst: GSM8K \Lthree a $-2.0$\,pp ($p=0.15$) & & held \\
+4. \Lthree\ on QuALITY at $\Cpar=16$: prefill $-30\%$ and median $T$ $-10\%$ & total prefill $-7.7\%$ (median debate $-6.5\%$); median $T$ $-9.4\%$ (ratio 0.91 [0.88, 0.97]) & & not met \\
+5. No configuration more than 2.0\,pp below BASE or significantly lower & worst: GSM8K \Lthree a exactly $-2.0$\,pp ($p=0.15$) & & held \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{table}[t]
 \centering
-\caption{Main results at $\Cpar=1$, 100 problems per task. Median $T$ and accuracy: mean $\pm$ standard
-deviation over seeds 0--2. Speedup: median over problems of the seed-averaged $T$, with paired 95\%
+\caption{Main results at $\Cpar=1$, 100 problems per task. Median $T$: each seed's median over problems, then
+mean $\pm$ standard deviation over seeds 0--2; accuracy likewise. Speedup: the preregistered statistic, the
+median over problems of each problem's $T$ averaged over seeds (as in Table~\ref{tab:load}), with paired 95\%
 bootstrap CI. Prefill: tokens computed per debate (median). Cache: share of prompt tokens served from
 cache.}
 \label{tab:main}
@@ -271,16 +275,20 @@ Task & Configuration & Median $T$ (s) & Speedup vs BASE & Prefill tok. & Cache &
 
 At one debate in flight, parallel dispatch cuts median completion time by $2.32\times$ on GSM8K and
 $2.24\times$ on QuALITY (Table~\ref{tab:main}), and both lower confidence bounds clear 1.2, so rule 1 holds.
-Across seeds, median $T$ varies by less than 0.15\,s for every configuration, against a saving of 3.8\,s. A
+Across seeds, median $T$ varies by less than 0.15\,s for every configuration except GSM8K with neither lever
+(0.45\,s), against a saving of 3.8\,s. A
 debate takes about five times as long as a single-agent call (6.5\,s against 1.25\,s on GSM8K), and
 parallel dispatch removes about 70\% of that overhead.
 
 \subsection{Round dependencies cap the gain (H2)}
 
-The critical-path bound is $B = 2.38$ on GSM8K and $2.39$ on QuALITY rather than 3, because each round
+The critical-path bound, estimated from the sequential run, is $B = 2.38$ on GSM8K and $2.39$ on QuALITY
+rather than 3, because each round
 waits for its longest answer and the three answers of a round differ by 68--70 tokens (median). Parallel
 dispatch reaches 98\% (GSM8K) and 93\% (QuALITY) of the bound, which leaves little to recover at $\Cpar=1$
-beyond the round structure itself. Per problem, the remaining gap grows weakly with the spread of answer
+beyond the round structure itself. Per problem, the parallel run finishes faster than the sequential run's critical path in 220 of 600 cases,
+because the two runs sample different answers; measured against its own critical path, parallel dispatch
+reaches it (median ratio 1.001). The remaining gap grows weakly with the spread of answer
 lengths (Spearman $\rho = 0.13$ on GSM8K, $0.36$ on QuALITY; Figure~\ref{fig:h2}), as H2 expected.
 
 \begin{figure}[t]
@@ -295,8 +303,9 @@ latency on long QuALITY prompts under load, where it is slower than BASE.}
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/h2_gap.pdf}
-\caption{H2: per problem, the gap between the critical-path bound and the measured speedup, against the
-within-round spread of answer lengths ($\Cpar=1$, 300 problem--seed pairs per task).}
+\caption{H2: per problem, the gap between the critical-path bound estimated from the sequential run and the
+measured speedup, against the within-round spread of answer lengths ($\Cpar=1$, 300 problem--seed pairs per
+task). Negative values are problems whose parallel run sampled shorter answers than the sequential run.}
 \label{fig:h2}
 \end{figure}
 
@@ -320,8 +329,9 @@ threshold (dashed) and half the $\Cpar=1$ gain (dotted, rule 2).}
 \begin{table}[t]
 \centering
 \caption{Load sweep: median $T$ (s) per configuration, \Lone\ speedup (BASE / \Lone+\Ltwo, 95\% CI) and
-\Ltwo\ leave-one-out loss as a share of $T(\Lone{+}\Ltwo)$. $\Cpar=1$ averages seeds 0--2; $\Cpar>1$ is seed
-0 with 300 (GSM8K) or 265 (QuALITY) problems.}
+\Ltwo\ leave-one-out loss as a share of $T(\Lone{+}\Ltwo)$. At $\Cpar=1$, median over problems of each
+problem's $T$ averaged over seeds 0--2 (the preregistered statistic), which differs slightly from the per-seed
+medians of Table~\ref{tab:main}; $\Cpar>1$ is seed 0 with 300 (GSM8K) or 265 (QuALITY) problems.}
 \label{tab:load}
 \small
 \begin{tabular}{@{}lrrrrrcr@{}}
@@ -349,7 +359,8 @@ from 0.94\,s at $\Cpar=1$ to 14.3\,s at $\Cpar=16$ (141\% of $T$) and 29\,s at $
 (Figure~\ref{fig:caching}). Without caching, each QuALITY debate computes about
 42{,}500 prefill tokens instead of 8{,}400; under load these prefills queue behind each other, and parallel
 dispatch without caching becomes slower than the sequential BASE ($24.5$\,s against $15.2$\,s at
-$\Cpar=16$). Rule 3 holds and, with rule 5, H3 is supported. At $\Cpar=1$ the two levers barely interact
+$\Cpar=16$). Under load caching also matters on GSM8K, where turning it off costs 16\% of $T$ at $\Cpar=16$ and
+$\Cpar=32$ (Table~\ref{tab:load}). Rule 3 holds and, with rule 5, H3 is supported. At $\Cpar=1$ the two levers barely interact
 (0.12\,s on GSM8K, 0.00\,s on QuALITY).
 
 \begin{figure}[t]
@@ -362,25 +373,27 @@ load, with the rule 3 thresholds.}
 
 \subsection{The prefill optimization misses its targets (rule 4, H4)}
 
-At $\Cpar=16$, \Lthree\ cuts the prefill computed per QuALITY debate by 7.7\% and median $T$ by 9.4\%
+At $\Cpar=16$, \Lthree\ cuts the total prefill computed on QuALITY by 7.7\% (7{,}606 to 7{,}019 tokens per
+debate on average; 6.5\% in the median debate, Figure~\ref{fig:l3}) and median $T$ by 9.4\%
 (Figure~\ref{fig:l3}), short of the preregistered 30\% and 10\%, so rule 4 fails and H4 is not supported.
 Two measurements account for this. First, the premise of H4 does not hold on this engine: with \Lone+\Ltwo\
 the three debaters already compute the shared round-1 prompt about once per debate, as the 80\% cache share
 of QuALITY prompt tokens shows (Table~\ref{tab:main}), so the warm-up of \Lthree a has little to save and
 adds 24--414\,ms. Second, the shared round-2 transcript changes the answers: on GSM8K they are 15\% longer,
-so \Lthree\ computes 34\% fewer prefill tokens and is still slower than \Lone+\Ltwo\ ($2.06\times$ against
-$2.32\times$). On QuALITY answers are 4\% shorter, and \Lthree\ is the fastest configuration at $\Cpar=32$
+so \Lthree\ computes 34\% fewer prefill tokens and is still slower than \Lone+\Ltwo, both at $\Cpar=1$
+($2.06\times$ against $2.32\times$ over BASE) and at $\Cpar=16$ (4.34\,s against 4.22\,s, Table~\ref{tab:load}). On QuALITY answers are 4\% shorter, and \Lthree\ is the fastest configuration at $\Cpar=32$
 (15.8\,s against 17.5\,s); since the rule was fixed at $\Cpar=16$, this is exploratory.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/l3_breakdown.pdf}
-\caption{\Lthree\ at $\Cpar=16$. Top: prefill tokens computed per debate. Bottom: median completion time.
+\caption{\Lthree\ at $\Cpar=16$. Top: prefill tokens computed per debate (median). Bottom: median completion time.
 On GSM8K, \Lthree\ removes a third of the prefill, but answers grow longer, so it is not faster.}
 \label{fig:l3}
 \end{figure}
 
 \subsection{Effective inputs and the accuracy guardrail (rule 5)}
+\label{sec:guardrail}
 
 The input audit passes for both tasks and all three seeds. All 1{,}200 round-1 requests are identical
 across BASE, \Lone+\Ltwo, \Lthree a and \Lthree; replaying BASE's round-1 answers rebuilds BASE's round-2
@@ -392,7 +405,8 @@ unchanged and affect only when it is sent. Full \Lthree\ keeps the question and 
 round-2 prompt and changes their wording and order, as intended.
 
 No configuration is more than 2.0 points below BASE or significantly lower (Figure~\ref{fig:accuracy}), so
-rule 5 holds; the closest case is GSM8K \Lthree a at $-2.0$\,pp (251 against 257 of 300, $p=0.15$). A gap of
+rule 5 holds; the closest case is GSM8K \Lthree a at exactly $-2.0$\,pp (251 against 257 of 300, $p=0.15$), which passes
+because the rule counts a regression only when accuracy is more than 2.0 points below BASE. A gap of
 this size is comparable to sampling noise. \Lthree a and \Lone+\Ltwo\ send identical requests, but their
 accuracies differ by $-2.3$\,pp on GSM8K and $+1.3$\,pp on QuALITY and their final answers differ on 7\% and
 11\% of problems, because batching changes the order of floating-point additions and fixed seeds then do
@@ -405,7 +419,8 @@ pair above give a better measure of the noise.
 \centering
 \includegraphics[width=\linewidth]{figures/accuracy.pdf}
 \caption{Accuracy change against BASE at $\Cpar=1$, pooled over seeds 0--2 (300 problem--seed pairs; paired
-bootstrap 95\% CI). Shaded: the preregistered regression region below $-2$\,pp.}
+bootstrap 95\% CI). Shaded: the preregistered regression region, more than 2\,pp below BASE. BASE repeat is a
+second sequential BASE run, which repeats every answer exactly (Section~\ref{sec:guardrail}).}
 \label{fig:accuracy}
 \end{figure}
 
@@ -438,7 +453,8 @@ reach without dropping agents.
 
 A second team member reran 44 of the 80 preregistered configurations and all 11 supply-chain
 configurations from a separate account, in separate jobs on different H100 nodes. On the 55 shared
-configurations the median latency ratio between runs is 1.008, 54 of 55 agree within 10\%, and every rule
+configurations the median latency ratio between runs is 1.008, the median absolute difference is 2.5\%, 54 of
+55 agree within 10\%, and every rule
 verdict the rerun can compute is unchanged (rule 1: $2.41\times$ and $2.30\times$;
 Appendix~\ref{app:replication}). Accuracy on the same configuration differs between the two runs by
 $+0.1 \pm 3.3$\,pp (mean $\pm$ SD over configurations), with one of 55 McNemar tests below 0.05 and none
@@ -446,10 +462,11 @@ after Bonferroni correction, so rerun noise alone exceeds the 2-point guardrail.
 
 \section{Conclusion}
 
-On an unmodified published multi-agent workflow served by an optimized engine, parallel dispatch and prefix
+On a published multi-agent workflow run with its released prompts and served by an optimized engine, parallel dispatch and prefix
 caching account for nearly all of the available saving. Parallel dispatch more than halves completion time
 at low load and reaches 93--98\% of the critical-path bound, and its gain shrinks as other tasks fill the
-GPU. Prefix caching is irrelevant for short prompts and essential for long ones under load. Our prefill
+GPU. Prefix caching matters little for short prompts at low load, costs 16\% of completion time on GSM8K at 16 and
+32 concurrent debates, and is essential for long prompts under load. Our prefill
 optimization adds little, because the engine already shares the round-1 prefix; a client-side prefill
 optimization has to be measured against the engine's own caching rather than against a baseline without
 it. No configuration lowered accuracy beyond the guardrail, but the guardrail is close to the size of
@@ -479,11 +496,11 @@ rather than dispatch should dominate.
 configurations both completed (same problems and seeds).}
 \label{tab:replication}
 \small
-\begin{tabular}{@{}lrrrrr@{}}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-Replica & Configs & Median $T$ ratio & Within 10\% & Acc. diff (pp) & Answer agreement \\
+Replica & Configs & Median $T$ ratio & Median abs. diff. & Within 10\% & Acc. diff (pp) & Answer agreement \\
 \midrule
-H100 80GB, separate account & 55 & 1.008 & 54/55 & $+0.09 \pm 3.28$ & 86\% \\
+H100 80GB, separate account & 55 & 1.008 & 2.5\% & 54/55 & $+0.09 \pm 3.28$ & 86\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -528,7 +545,7 @@ Claude Code (Anthropic) was used for code scaffolding, analysis and figure scrip
 editing report text; we revised the text, checked every number against the outputs of
 \texttt{pilot.analyze}, \texttt{pilot.input\_audit} and \texttt{pilot.replication}, and reviewed and
 tested the code (26 unit tests). OpenAI Codex was used during the November pilot for run management and
-pilot analysis scripts. We replicated our own runs, reviewed the code to confirm that the tests were
-accurate, developed the benchmark ideas with the professor, and wrote the report and slides.
+pilot analysis scripts. We ran the experiments from our own accounts, one member's runs serving as the independent
+rerun in Section~\ref{sec:replication}, reviewed the code to confirm that the tests were accurate, developed the benchmark ideas with the professor, and wrote the report and slides.
 
 \end{document}

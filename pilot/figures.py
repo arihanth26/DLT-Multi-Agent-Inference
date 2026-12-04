@@ -70,7 +70,7 @@ def record(fig, task, series, x, y, lo=None, hi=None, unit=""):
     ROWS.append({"figure": fig, "task": task, "series": series, "x": x, "y": y, "ci_lo": lo, "ci_hi": hi, "unit": unit})
 
 
-def place_labels(ax, items, gap_px=11):
+def place_labels(ax, items, gap_px=16):
     """Direct labels at each series' last point, nudged apart vertically so they never overlap."""
     if not items:
         return
@@ -151,6 +151,7 @@ def fig_speedup(runs, out):
         ax.axhline(1.0, color=INK, linewidth=0.8)
         ax.set_title(f"{title}: L1 speedup over BASE", loc="left")
         ax.set_ylabel("Speedup (x)")
+        ax.tick_params(labelleft=True)  # sharey hides the right panel's numbers otherwise
         xload(ax)
     save(fig, out, "speedup_vs_load")
 
@@ -190,7 +191,7 @@ def fig_accuracy(runs, out):
         for y, (key, tag) in enumerate(rows):
             seeds = (0,) if tag else SEEDS
             res = accuracy_vs(runs, task, key[0], key[1], 1, seeds, tag=tag)
-            name = "BASE repeat (noise floor)" if tag else CFG[key][0]
+            name = "BASE repeat" if tag else CFG[key][0]
             names.append(name); ys.append(y)
             if not res:
                 continue

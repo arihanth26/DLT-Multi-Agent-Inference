@@ -52,13 +52,13 @@ accuracy,gsm8k,L1+L2+L3a,1,-2.0000000000000018,-4.333333333333333,0.0,pp vs BASE
 accuracy,gsm8k,L1+L2+L3,1,-1.3333333333333308,-4.0,1.3333333333333333,pp vs BASE
 accuracy,gsm8k,L1 only,1,-1.0000000000000009,-4.0,2.3333333333333335,pp vs BASE
 accuracy,gsm8k,Neither lever,1,0.33333333333332993,-1.6666666666666667,2.3333333333333335,pp vs BASE
-accuracy,gsm8k,BASE repeat (noise floor),1,0.0,0.0,0.0,pp vs BASE
+accuracy,gsm8k,BASE repeat,1,0.0,0.0,0.0,pp vs BASE
 accuracy,quality,L1+L2,1,0.666666666666671,-3.0,4.333333333333333,pp vs BASE
 accuracy,quality,L1+L2+L3a,1,2.0000000000000018,-1.6666666666666667,6.0,pp vs BASE
 accuracy,quality,L1+L2+L3,1,2.6666666666666727,-1.0,6.666666666666667,pp vs BASE
 accuracy,quality,L1 only,1,-1.3333333333333308,-5.333333333333333,2.6666666666666665,pp vs BASE
 accuracy,quality,Neither lever,1,-0.6666666666666599,-4.333333333333333,3.0,pp vs BASE
-accuracy,quality,BASE repeat (noise floor),1,0.0,0.0,0.0,pp vs BASE
+accuracy,quality,BASE repeat,1,0.0,0.0,0.0,pp vs BASE
 l3_breakdown,gsm8k,L1+L2,16,1840.5,1773.0,1923.0,tokens
 l3_breakdown,gsm8k,L1+L2+L3a,16,1877.0,1772.0,1947.0,tokens
 l3_breakdown,gsm8k,L1+L2+L3,16,1224.5,1177.5,1275.0,tokens
