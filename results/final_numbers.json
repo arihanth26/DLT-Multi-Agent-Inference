@@ -1,5 +1,5 @@
 {
- "dir": "/Users/tanishk/.claude/jobs/e4dee360/tmp/final_all",
+ "dir": "results/final_NVIDIA-H100-80GB-HBM3",
  "configs": 91,
  "rule1": {
   "gsm8k": [

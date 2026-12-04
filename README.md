@@ -37,8 +37,7 @@ regression under the preregistered guardrail. Reproduce it with the commands und
 
 ```
 proposal.pdf                 Proposal with the preregistered decision rules
-CLAUDE.md                    Current project state and team working notes
-HANDOFF.md                   Pilot history (Nov 6-7) and cluster notes
+milestone.pdf                Milestone check-in (Nov 7)
 models/
   model_config.py            Model registry (Llama-3.1-8B, max_model_len 32768, gpu fraction 0.90)
   serve_vllm.py              Builds the vLLM server command (--prefix-caching / --no-prefix-caching)
@@ -52,6 +51,7 @@ pilot/
   analyze.py                 Final analysis: five decision rules, guardrail, H2, factorial, extension
   input_audit.py             Checks what each configuration sends (L3a inputs unchanged; what L3 changes)
   figures.py                 Report figures (PDF/PNG) and a CSV of every plotted number
+  replication.py             Compares an independent rerun with the primary results
   summarize.py               Pilot summary (Nov 6 results)
 slurm/
   campaign.sbatch            Runs every final configuration in priority order; resumable
@@ -60,8 +60,12 @@ slurm/
 tests/                       Unit tests, no GPU or network needed (26 tests)
 results/
   pilot/                     Pilot results (exploratory)
-  final_<GPU model>/         Final results, one JSONL file per configuration
-docs/                        Proposal alignment review, milestone report, project plan
+  final_<GPU model>/         Final results, one JSONL file per configuration (download, see below)
+  final_report.md            Rule verdicts, guardrail, H2, factorial, supply chain (pilot.analyze)
+  final_numbers.json         The same numbers in machine-readable form
+  input_audit.md             Input audit (pilot.input_audit)
+  figures/                   Report figures and figures_data.csv (pilot.figures)
+  replication/               Independent H100 rerun vs primary (pilot.replication)
 ```
 
 ## Setup
