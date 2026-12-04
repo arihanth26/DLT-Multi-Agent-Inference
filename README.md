@@ -23,6 +23,8 @@ Course project, CSE 8803 Deep Learning for Text Data, Georgia Tech, Fall 2026
 (Tanishk Deo, Arihanth Jayavijayan, Malhar Jadhav). The proposal and its five preregistered
 decision rules are in `proposal.pdf`; deviations are listed at the end of this file.
 
+**Video presentation:** https://mediaspace.gatech.edu/media/t/1_dfhaq7vl
+
 ## Headline result
 
 At one debate in flight (C=1), parallel dispatch (L1) cuts median end-to-end latency
