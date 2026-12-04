@@ -20,8 +20,8 @@ vLLM 0.31.0, one NVIDIA H100 80 GB (Georgia Tech PACE-ICE).
 parallel debate with an AutoGen-style serial coordinator (`data/supply_chain/`, `pilot/supply_chain.py`).
 
 Course project, CSE 8803 Deep Learning for Text Data, Georgia Tech, Fall 2026
-(Tanishk Deo, Arihanth Jayavijayan, Malhar Jadhav). The proposal and its five preregistered
-decision rules are in `proposal.pdf`; deviations are listed at the end of this file.
+(Tanishk Deo, Arihanth Jayavijayan, Malhar Jadhav). The five preregistered decision rules
+are listed in the report (Table 1); deviations are listed at the end of this file.
 
 **Video presentation:** https://mediaspace.gatech.edu/media/t/1_dfhaq7vl
 
@@ -36,8 +36,6 @@ regression under the preregistered guardrail. Reproduce it with the commands und
 ## Repository layout
 
 ```
-proposal.pdf                 Proposal with the preregistered decision rules
-milestone.pdf                Milestone check-in (Nov 7)
 models/
   model_config.py            Model registry (Llama-3.1-8B, max_model_len 32768, gpu fraction 0.90)
   serve_vllm.py              Builds the vLLM server command (--prefix-caching / --no-prefix-caching)
